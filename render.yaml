@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: otklik
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node server.js
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: MAIL_HOST
+        sync: false
+      - key: MAIL_PORT
+        value: "465"
+      - key: MAIL_USER
+        sync: false
+      - key: MAIL_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false

@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Отклик</title>
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body class="booting">
+  <section class="auth" id="auth" hidden>
+    <aside class="story">
+      <div class="brand">
+        <img src="assets/logo.svg" alt="">
+        <div>
+          <strong>Отклик</strong>
+          <span>стажировки</span>
+        </div>
+      </div>
+      <h2>Все отклики в одном месте.</h2>
+      <p class="story-lead">Куда написал, чего ждать и когда напомнить.</p>
+      <ol class="steps">
+        <li>Черновик</li>
+        <li>Отправлен</li>
+        <li>Жду ответ</li>
+        <li class="on">Собеседование</li>
+        <li>Оффер</li>
+        <li>Отказ</li>
+      </ol>
+      <p class="story-note">Список привязан к аккаунту и хранится на этом компьютере.</p>
+    </aside>
+    <div class="auth-panel">
+      <div class="auth-card">
+        <h1 id="auth-title">Вход</h1>
+        <p id="auth-lead">Почта и пароль, которые указывал при регистрации.</p>
+        <form id="auth-form" novalidate>
+          <label class="field" id="name-wrap" hidden>
+            <span>Имя</span>
+            <input id="name" maxlength="40" autocomplete="name" placeholder="Как к тебе обращаться">
+          </label>
+          <label class="field" id="email-wrap">
+            <span>Почта</span>
+            <input id="email" type="email" maxlength="80" autocomplete="username" placeholder="name@mail.ru" spellcheck="false">
+          </label>
+          <label class="field" id="code-wrap" hidden>
+            <span>Код из письма</span>
+            <input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 цифр">
+          </label>
+          <label class="field" id="password-wrap">
+            <span>Пароль</span>
+            <span class="pw">
+              <input id="password" type="password" maxlength="72" autocomplete="current-password" placeholder="Не короче 6 символов">
+              <button type="button" id="toggle-pw" aria-label="Показать пароль">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8S3.8 3.8 8 3.8 14.5 8 14.5 8 12.2 12.2 8 12.2 1.5 8 1.5 8Z" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+              </button>
+            </span>
+          </label>
+          <label class="field" id="password2-wrap" hidden>
+            <span>Пароль ещё раз</span>
+            <input id="password2" type="password" maxlength="72" autocomplete="new-password">
+          </label>
+          <p class="error" id="auth-error" hidden></p>
+          <button class="primary wide" id="auth-submit" type="submit">Войти</button>
+          <p class="switch" id="forgot-row"><button type="button" id="forgot">Забыл пароль</button></p>
+          <p class="switch"><span id="switch-label">Нет аккаунта?</span> <button type="button" id="switch-auth">Регистрация</button></p>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <section class="app" id="app" hidden>
+    <div class="shell">
+      <aside class="side">
+        <div class="brand">
+          <img src="assets/logo.svg" alt="">
+          <div>
+            <strong>Отклик</strong>
+            <span>стажировки</span>
+          </div>
+        </div>
+        <p class="side-label">Статусы</p>
+        <nav class="filters" id="filters" aria-label="Статусы"></nav>
+        <div class="side-foot">
+        <button class="ghost" id="hh-sync" type="button">Забрать с hh.ru</button>
+        <button class="ghost" id="download" type="button">Скачать список</button>
+        <div class="me">
+          <div class="avatar sm" id="me-letter"></div>
+          <div class="me-copy">
+            <strong id="me-name"></strong>
+            <span id="me-email"></span>
+          </div>
+          <button id="logout" type="button" aria-label="Выйти">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3.5H3.5v9h3M6.5 8h7M11 5.5 13.5 8 11 10.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+        </div>
+      </aside>
+      <div class="workspace">
+        <header class="topbar">
+          <div class="top-copy">
+            <h1 id="view-title">Отклики</h1>
+            <p id="summary"></p>
+          </div>
+          <div class="search-row">
+            <label class="search">
+              <svg class="search-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.25" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.2 10.2 13.5 13.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+              <input id="search" type="search" placeholder="Компания, должность, город" autocomplete="off">
+            </label>
+            <button class="quiet" id="clear-search" type="button" hidden>Сбросить</button>
+          </div>
+          <button class="primary" id="add" type="button">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v11M2.5 8h11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            Новый отклик
+          </button>
+        </header>
+        <div class="board" id="board"></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="modal" id="modal">
+    <form class="sheet" id="form" novalidate>
+      <div class="sheet-head">
+        <h2 id="form-title">Новый отклик</h2>
+        <button class="icon" id="close" type="button" aria-label="Закрыть">×</button>
+      </div>
+      <div class="form-grid">
+        <label>Компания
+          <input id="company" maxlength="80">
+        </label>
+        <label>Должность
+          <input id="role" maxlength="80">
+        </label>
+        <label>Направление
+          <input id="direction" maxlength="60" placeholder="бэкенд, аналитика">
+        </label>
+        <label>Формат
+          <select id="format"></select>
+        </label>
+        <label>Город
+          <input id="city" maxlength="40">
+        </label>
+        <label class="span-2">Ссылка на вакансию
+          <span class="link-row">
+            <input id="link" maxlength="400" placeholder="https://hh.ru/vacancy/…">
+            <button class="quiet" id="hh-fill" type="button">С hh.ru</button>
+          </span>
+        </label>
+        <input id="hh-id" type="hidden">
+        <label>Дата отклика
+          <input id="appliedAt" type="date">
+        </label>
+        <label>Следующий шаг
+          <input id="nextAt" type="date">
+        </label>
+        <label class="span-2">Статус
+          <select id="status"></select>
+        </label>
+        <label class="span-2">Заметка
+          <textarea id="note" rows="3" maxlength="400" placeholder="О чём договорились, кого ждать"></textarea>
+        </label>
+      </div>
+      <p class="error" id="error" hidden></p>
+      <p class="form-note" id="form-note" hidden></p>
+      <div class="sheet-actions">
+        <button class="danger-text" id="delete" type="button" hidden>Удалить</button>
+        <div class="sheet-actions-right">
+          <button class="quiet" id="cancel" type="button">Отмена</button>
+          <button class="primary" id="save" type="submit">Сохранить</button>
+        </div>
+      </div>
+    </form>
+  </div>
+  <div class="modal" id="setup">
+    <form class="sheet narrow" id="setup-form" novalidate>
+      <div class="sheet-head">
+        <h2 id="setup-title">Настройка</h2>
+        <button class="icon" id="setup-close" type="button" aria-label="Закрыть">×</button>
+      </div>
+      <div class="setup-body" id="setup-hh">
+        <p class="setup-lead">Ссылку на вакансию можно подтянуть сразу. Чтобы забрать все свои отклики, один раз зарегистрируй приложение на dev.hh.ru и впиши сюда ключи. Адрес для редиректа: http://127.0.0.1:8787/api/hh/callback</p>
+        <label class="field">Client ID
+          <input id="hh-client" maxlength="200" autocomplete="off">
+        </label>
+        <label class="field">Секрет
+          <input id="hh-secret" type="password" maxlength="200" autocomplete="new-password">
+        </label>
+      </div>
+      <p class="error" id="setup-error" hidden></p>
+      <div class="sheet-actions">
+        <div class="sheet-actions-right">
+          <button class="quiet" id="setup-cancel" type="button">Закрыть</button>
+          <button class="primary" id="setup-save" type="submit">Сохранить</button>
+        </div>
+      </div>
+    </form>
+  </div>
+  <div class="notice" id="notice" hidden></div>
+
+  <script src="js/models.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
