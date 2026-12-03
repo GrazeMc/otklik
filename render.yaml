@@ -21,7 +21,7 @@ services:
       - key: MAIL_HOST
         value: smtp.mail.ru
       - key: MAIL_PORT
-        value: "465"
+        value: "2525"
       - key: MAIL_USER
         value: otklik-rabot@mail.ru
       - key: MAIL_FROM

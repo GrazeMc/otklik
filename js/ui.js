@@ -992,7 +992,7 @@ class OtklikApp {
         } catch (error) {
             this.auth.show("login");
             if (!error.status) {
-                this.auth.fail("Не удалось подключиться. Открой ярлык «Отклик» на рабочем столе.");
+                this.auth.fail("Не удалось подключиться. Обнови страницу.");
             }
         }
     }

@@ -134,7 +134,18 @@ function wrapBase64(value) {
     return lines.join("\r\n");
 }
 
+function outboundPort(cfg) {
+    const port = Number(cfg.port) || 465;
+    const mailru = /(^|\.)mail\.ru$/i.test(String(cfg.host || ""));
+    const blockedOnFreeHost = port === 25 || port === 465 || port === 587;
+    if (process.env.RENDER && mailru && blockedOnFreeHost) {
+        return 2525;
+    }
+    return port;
+}
+
 function smtpSend(cfg, to, subject, text) {
+    cfg = Object.assign({}, cfg, { port: outboundPort(cfg) });
     return new Promise(function (resolve, reject) {
         const securePort = Number(cfg.port) === 465;
         const socket = securePort
