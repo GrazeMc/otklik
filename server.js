@@ -18,18 +18,30 @@ const STATUSES = ["draft", "sent", "wait", "interview", "offer", "reject"];
 class Store {
     constructor(file) {
         this.file = file;
-        this.data = { users: [], sessions: [], applications: [] };
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        if (!fs.existsSync(file)) {
+        this.pool = null;
+        this.writeChain = Promise.resolve();
+        this.data = { users: [], sessions: [], applications: [], resets: [], states: [] };
+        if (!process.env.DATABASE_URL) {
+            this.loadFile();
+        }
+    }
+
+    loadFile() {
+        fs.mkdirSync(path.dirname(this.file), { recursive: true });
+        if (!fs.existsSync(this.file)) {
             this.save();
             return;
         }
         try {
-            this.data = JSON.parse(fs.readFileSync(file, "utf8"));
+            this.data = JSON.parse(fs.readFileSync(this.file, "utf8"));
         } catch (error) {
-            fs.renameSync(file, file + ".broken");
+            fs.renameSync(this.file, this.file + ".broken");
             this.save();
         }
+        this.normalize();
+    }
+
+    normalize() {
         this.data.users = this.data.users || [];
         this.data.sessions = this.data.sessions || [];
         this.data.applications = this.data.applications || [];
@@ -37,10 +49,43 @@ class Store {
         this.data.states = this.data.states || [];
     }
 
+    async useDatabase(url) {
+        const { Pool } = require("pg");
+        this.pool = new Pool({
+            connectionString: url,
+            ssl: url.indexOf("localhost") === -1 ? { rejectUnauthorized: false } : false
+        });
+        await this.pool.query("create table if not exists app_state (id integer primary key, doc jsonb not null)");
+        const found = await this.pool.query("select doc from app_state where id = 1");
+        if (found.rows[0] && found.rows[0].doc) {
+            this.data = found.rows[0].doc;
+        }
+        this.normalize();
+        await this.persist();
+    }
+
     save() {
+        if (this.pool) {
+            const snapshot = JSON.stringify(this.data);
+            this.writeChain = this.writeChain.then(() => {
+                return this.pool.query(
+                    "insert into app_state (id, doc) values (1, $1::jsonb) on conflict (id) do update set doc = excluded.doc",
+                    [snapshot]
+                );
+            }).catch(function (error) {
+                console.log("db", error.message);
+            });
+            return;
+        }
         const tmp = this.file + ".tmp";
+        fs.mkdirSync(path.dirname(this.file), { recursive: true });
         fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2));
         fs.renameSync(tmp, this.file);
+    }
+
+    persist() {
+        this.save();
+        return this.writeChain;
     }
 }
 
@@ -861,7 +906,17 @@ server.on("error", function (error) {
     throw error;
 });
 
-server.listen(PORT, "0.0.0.0", function () {
-    console.log("Отклик на этом компьютере: http://127.0.0.1:" + PORT);
-    console.log("Отклик с телефона в той же сети: http://" + lanAddress() + ":" + PORT);
+async function main() {
+    if (process.env.DATABASE_URL) {
+        await store.useDatabase(process.env.DATABASE_URL);
+    }
+    server.listen(PORT, "0.0.0.0", function () {
+        console.log("Отклик на этом компьютере: http://127.0.0.1:" + PORT);
+        console.log("Отклик с телефона в той же сети: http://" + lanAddress() + ":" + PORT);
+    });
+}
+
+main().catch(function (error) {
+    console.log(error.message);
+    process.exit(1);
 });

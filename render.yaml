@@ -1,3 +1,9 @@
+databases:
+  - name: otklik-db
+    plan: free
+    databaseName: otklik
+    user: otklik
+
 services:
   - type: web
     name: otklik
@@ -7,14 +13,18 @@ services:
     startCommand: node server.js
     envVars:
       - key: NODE_VERSION
-        value: 22
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: otklik-db
+          property: connectionString
       - key: MAIL_HOST
-        sync: false
+        value: smtp.mail.ru
       - key: MAIL_PORT
         value: "465"
       - key: MAIL_USER
-        sync: false
-      - key: MAIL_PASS
-        sync: false
+        value: otklik-rabot@mail.ru
       - key: MAIL_FROM
+        value: otklik-rabot@mail.ru
+      - key: MAIL_PASS
         sync: false
