@@ -536,7 +536,7 @@ function resetLetter(name, link) {
         "<table role=\"presentation\" width=\"560\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:560px;background:#ffffff;border-radius:16px;padding:40px 36px;\">",
         "<tr><td align=\"center\" style=\"font-size:22px;font-weight:700;color:#1d4ed8;letter-spacing:-0.03em;\">Отклик</td></tr>",
         "<tr><td align=\"center\" style=\"padding-top:28px;font-size:26px;line-height:1.25;font-weight:700;color:#101828;\">Можно задать новый пароль</td></tr>",
-        "<tr><td align=\"center\" style=\"padding-top:16px;font-size:16px;line-height:1.5;color:#344054;\">" + hello + " Мы получили запрос на смену пароля. Нажмите кнопку на этом же компьютере, где открыт Отклик.</td></tr>",
+        "<tr><td align=\"center\" style=\"padding-top:16px;font-size:16px;line-height:1.5;color:#344054;\">" + hello + " Мы получили запрос на смену пароля. Нажмите кнопку и задайте новый.</td></tr>",
         "<tr><td align=\"center\" style=\"padding-top:28px;\">",
         "<a href=\"" + link + "\" style=\"display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;font-size:16px;font-weight:700;padding:14px 28px;border-radius:8px;\">Задать новый пароль</a>",
         "</td></tr>",
