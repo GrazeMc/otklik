@@ -233,6 +233,9 @@ class AuthScreen {
         if (this.mode === "reset") {
             return "Сохранить пароль";
         }
+        if (this.mode === "confirm") {
+            return "Секунду…";
+        }
         return "Войти";
     }
 
@@ -241,17 +244,21 @@ class AuthScreen {
         const register = mode === "register";
         const forgot = mode === "forgot";
         const reset = mode === "reset";
+        const confirm = mode === "confirm";
         document.getElementById("name-wrap").hidden = !register;
-        document.getElementById("email-wrap").hidden = reset;
+        document.getElementById("email-wrap").hidden = reset || confirm;
         document.getElementById("code-wrap").hidden = true;
-        document.getElementById("password-wrap").hidden = forgot;
+        document.getElementById("password-wrap").hidden = forgot || confirm;
         document.getElementById("password2-wrap").hidden = !(register || reset);
         document.getElementById("forgot-row").hidden = mode !== "login";
+        this.submitButton.hidden = confirm;
+        document.getElementById("switch-auth").parentElement.hidden = confirm;
         const titles = {
             login: ["Вход", "Почта и пароль, которые указывал при регистрации."],
-            register: ["Регистрация", "Имя, почта и пароль. Список будет только у тебя."],
+            register: ["Регистрация", "Имя пользователя не должно повторяться. На почту придёт ссылка, без неё войти не получится."],
             forgot: ["Сброс пароля", "На почту придёт ссылка. Открой её и задай новый пароль."],
-            reset: ["Новый пароль", "Придумай пароль и повтори его."]
+            reset: ["Новый пароль", "Придумай пароль и повтори его."],
+            confirm: ["Подтверждение почты", "Проверяю ссылку из письма."]
         };
         document.getElementById("auth-title").textContent = titles[mode][0];
         document.getElementById("auth-lead").textContent = titles[mode][1];
@@ -299,8 +306,8 @@ class AuthScreen {
             this.fail("Почта записана не так", "email");
             return;
         }
-        if (mode === "register" && name.length < 2) {
-            this.fail("Напиши имя", "name");
+        if (mode === "register" && !/^[\p{L}\p{N}](?:[\p{L}\p{N} .'_-]*[\p{L}\p{N}])?$/u.test(name)) {
+            this.fail(name.length < 2 ? "Напиши имя" : "Имя записано не так", "name");
             return;
         }
         if (mode !== "forgot" && password.length < 6) {
@@ -320,7 +327,7 @@ class AuthScreen {
         try {
             if (mode === "forgot") {
                 await this.api.forgot({ email: email });
-                this.note("Письмо от Отклика отправлено. Открой его на этом компьютере и нажми «Задать новый пароль».");
+                this.note("Письмо от Отклика отправлено. Открой его и нажми «Задать новый пароль».");
                 return;
             }
             if (mode === "reset") {
@@ -333,17 +340,38 @@ class AuthScreen {
                 this.note("Пароль обновлён, можно входить.");
                 return;
             }
-            const user = mode === "register"
-                ? await this.api.register({ name: name, email: email, password: password })
-                : await this.api.login({ email: email, password: password });
+            if (mode === "register") {
+                await this.api.register({ name: name, email: email, password: password });
+                this.form.reset();
+                document.getElementById("password").type = "password";
+                this.setMode("login");
+                this.note("Письмо отправлено. Открой его и нажми «Подтвердить почту», потом входи.");
+                return;
+            }
+            const user = await this.api.login({ email: email, password: password });
             this.form.reset();
             document.getElementById("password").type = "password";
             await this.onReady(user);
         } catch (error) {
-            this.fail(error.message || "Не вышло");
+            const message = error.message || "Не вышло";
+            const field = /имя/i.test(message) ? "name" : (/почт/i.test(message) ? "email" : "");
+            this.fail(message, field);
         } finally {
             this.submitButton.disabled = false;
             this.submitButton.textContent = this.buttonLabel();
+        }
+    }
+
+    async finishConfirm(token) {
+        try {
+            await this.api.confirmEmail({ token: token });
+            history.replaceState(null, "", "/");
+            this.setMode("login");
+            this.note("Почта подтверждена. Теперь можно войти.");
+        } catch (error) {
+            history.replaceState(null, "", "/");
+            this.setMode("login");
+            this.fail(error.message || "Ссылка устарела. Зарегистрируйся ещё раз.");
         }
     }
 }
@@ -975,6 +1003,12 @@ class OtklikApp {
         if (resetToken) {
             this.auth.resetToken = resetToken;
             this.auth.show("reset");
+            return;
+        }
+        const confirmToken = params.get("confirm");
+        if (confirmToken) {
+            this.auth.show("confirm");
+            this.auth.finishConfirm(confirmToken);
             return;
         }
         const flag = params.get("hh");

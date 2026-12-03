@@ -3,6 +3,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
+const dns = require("dns");
 const { Mailer } = require("./mail");
 const hh = require("./hh");
 
@@ -20,7 +21,7 @@ class Store {
         this.file = file;
         this.pool = null;
         this.writeChain = Promise.resolve();
-        this.data = { users: [], sessions: [], applications: [], resets: [], states: [] };
+        this.data = { users: [], sessions: [], applications: [], resets: [], confirms: [], states: [] };
         if (!process.env.DATABASE_URL) {
             this.loadFile();
         }
@@ -46,6 +47,7 @@ class Store {
         this.data.sessions = this.data.sessions || [];
         this.data.applications = this.data.applications || [];
         this.data.resets = this.data.resets || [];
+        this.data.confirms = this.data.confirms || [];
         this.data.states = this.data.states || [];
     }
 
@@ -118,16 +120,24 @@ class AccountBook {
         }) || null;
     }
 
+    findByName(name) {
+        const key = String(name || "").toLocaleLowerCase("ru");
+        return this.store.data.users.find(function (user) {
+            return String(user.name || "").toLocaleLowerCase("ru") === key;
+        }) || null;
+    }
+
     publicUser(user) {
         return { id: user.id, name: user.name, email: user.email };
     }
 
     register(input) {
+        const nameError = nameProblem(input.name);
         const name = cleanName(input.name);
         const email = cleanEmail(input.email);
         const password = String(input.password || "");
-        if (!name) {
-            throw httpError(400, "Напиши имя");
+        if (nameError) {
+            throw httpError(400, nameError);
         }
         if (!email) {
             throw httpError(400, "Почта записана не так");
@@ -138,14 +148,27 @@ class AccountBook {
         if (password.length > 72) {
             throw httpError(400, "Пароль слишком длинный");
         }
-        if (this.findByEmail(email)) {
+        const existing = this.findByEmail(email);
+        if (existing && existing.emailVerified !== false) {
             throw httpError(409, "Такая почта уже есть");
         }
+        const named = this.findByName(name);
+        if (named && (!existing || named.id !== existing.id)) {
+            throw httpError(409, "Такое имя уже занято");
+        }
         const secret = PasswordHasher.create(password);
+        if (existing) {
+            existing.name = name;
+            existing.salt = secret.salt;
+            existing.hash = secret.hash;
+            this.store.save();
+            return this.publicUser(existing);
+        }
         const user = {
             id: createId(),
             name: name,
             email: email,
+            emailVerified: false,
             salt: secret.salt,
             hash: secret.hash,
             createdAt: new Date().toISOString()
@@ -164,6 +187,9 @@ class AccountBook {
         const ok = PasswordHasher.verify(password, salt, hash);
         if (!user || !ok) {
             throw httpError(401, "Неверная почта или пароль");
+        }
+        if (user.emailVerified === false) {
+            throw httpError(403, "Сначала подтверди почту. Письмо уже отправлено.");
         }
         return this.publicUser(user);
     }
@@ -294,12 +320,95 @@ function cleanEmail(value) {
     return email;
 }
 
-function cleanName(value) {
+function nameProblem(value) {
     const name = String(value || "").trim().replace(/\s+/g, " ");
     if (name.length < 2) {
+        return "Напиши имя";
+    }
+    if (name.length > 40) {
+        return "Имя слишком длинное";
+    }
+    if (!/^[\p{L}\p{N}](?:[\p{L}\p{N} .'_-]*[\p{L}\p{N}])?$/u.test(name)) {
+        return "Имя записано не так";
+    }
+    return "";
+}
+
+function cleanName(value) {
+    if (nameProblem(value)) {
         return "";
     }
-    return name.slice(0, 40);
+    return String(value || "").trim().replace(/\s+/g, " ");
+}
+
+function withTimeout(promise, ms, message) {
+    return new Promise(function (resolve, reject) {
+        const timer = setTimeout(function () {
+            reject(httpError(502, message));
+        }, ms);
+        promise.then(function (value) {
+            clearTimeout(timer);
+            resolve(value);
+        }, function (error) {
+            clearTimeout(timer);
+            reject(error);
+        });
+    });
+}
+
+function publicAddress(ip) {
+    if (/^(127\.|0\.|10\.|192\.168\.|169\.254\.|198\.1[89]\.)/.test(ip)) {
+        return false;
+    }
+    if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(ip)) {
+        return false;
+    }
+    if (ip === "::1" || ip.indexOf("fc") === 0 || ip.indexOf("fd") === 0 || ip.indexOf("fe80") === 0) {
+        return false;
+    }
+    return true;
+}
+
+async function domainAcceptsMail(domain) {
+    const host = String(domain || "").toLowerCase();
+    if (!host || host === "localhost" || host.endsWith(".local") || host.endsWith(".invalid") || host.endsWith(".test")) {
+        return false;
+    }
+    try {
+        const mx = await withTimeout(dns.promises.resolveMx(host), 8000, "Не получилось проверить почту. Попробуй ещё раз.");
+        const exchange = (mx || []).some(function (row) {
+            return String(row.exchange || "").replace(/\.$/, "").length > 0;
+        });
+        if (exchange) {
+            return true;
+        }
+    } catch (error) {
+        if (error.status) {
+            throw error;
+        }
+        if (error.code !== "ENODATA" && error.code !== "ENOTFOUND") {
+            throw httpError(502, "Не получилось проверить почту. Попробуй ещё раз.");
+        }
+    }
+    try {
+        const addresses = await withTimeout(dns.promises.resolve4(host), 8000, "Не получилось проверить почту. Попробуй ещё раз.");
+        if ((addresses || []).some(publicAddress)) {
+            return true;
+        }
+    } catch (error) {
+        if (error.status) {
+            throw error;
+        }
+    }
+    try {
+        const addresses = await withTimeout(dns.promises.resolve6(host), 8000, "Не получилось проверить почту. Попробуй ещё раз.");
+        return (addresses || []).some(publicAddress);
+    } catch (error) {
+        if (error.status) {
+            throw error;
+        }
+        return false;
+    }
 }
 
 function cleanDate(value) {
@@ -552,6 +661,74 @@ async function sendResetLink(email, name, link) {
     await mailer.send(email, "Сброс пароля в Отклике", resetLetter(name, link));
 }
 
+function issueConfirm(email) {
+    const token = crypto.randomBytes(24).toString("hex");
+    const hash = crypto.createHash("sha256").update(token).digest("hex");
+    const now = Date.now();
+    store.data.confirms = (store.data.confirms || []).filter(function (row) {
+        return row.email !== email && row.expires > now;
+    });
+    store.data.confirms.push({
+        email: email,
+        hash: hash,
+        expires: now + 24 * 60 * 60 * 1000,
+        sentAt: now
+    });
+    store.save();
+    return token;
+}
+
+function recentConfirm(email) {
+    const row = (store.data.confirms || []).find(function (item) {
+        return item.email === email;
+    });
+    if (!row) {
+        return false;
+    }
+    return Date.now() - row.sentAt < 60000;
+}
+
+function takeConfirm(token) {
+    const hash = crypto.createHash("sha256").update(String(token || "")).digest("hex");
+    const row = (store.data.confirms || []).find(function (item) {
+        return item.hash.length === hash.length && crypto.timingSafeEqual(Buffer.from(item.hash), Buffer.from(hash));
+    });
+    if (!row || row.expires < Date.now()) {
+        throw httpError(400, "Ссылка устарела. Зарегистрируйся ещё раз.");
+    }
+    store.data.confirms = store.data.confirms.filter(function (item) {
+        return item.hash !== row.hash;
+    });
+    store.save();
+    return row.email;
+}
+
+function confirmLetter(name, link) {
+    const who = String(name || "").replace(/[<>&"]/g, "");
+    const hello = who ? "Здравствуйте, " + who + "." : "Здравствуйте.";
+    return [
+        "<!DOCTYPE html><html><body style=\"margin:0;background:#f3f5f8;font-family:Arial,sans-serif;\">",
+        "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#f3f5f8;padding:32px 12px;\">",
+        "<tr><td align=\"center\">",
+        "<table role=\"presentation\" width=\"560\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:560px;background:#ffffff;border-radius:16px;padding:40px 36px;\">",
+        "<tr><td align=\"center\" style=\"font-size:22px;font-weight:700;color:#1d4ed8;letter-spacing:-0.03em;\">Отклик</td></tr>",
+        "<tr><td align=\"center\" style=\"padding-top:28px;font-size:26px;line-height:1.25;font-weight:700;color:#101828;\">Подтвердите почту</td></tr>",
+        "<tr><td align=\"center\" style=\"padding-top:16px;font-size:16px;line-height:1.5;color:#344054;\">" + hello + " Нажмите кнопку, и аккаунт заработает. Без этого войти не получится.</td></tr>",
+        "<tr><td align=\"center\" style=\"padding-top:28px;\">",
+        "<a href=\"" + link + "\" style=\"display:inline-block;background:#1d4ed8;color:#ffffff;text-decoration:none;font-size:16px;font-weight:700;padding:14px 28px;border-radius:8px;\">Подтвердить почту</a>",
+        "</td></tr>",
+        "<tr><td align=\"center\" style=\"padding-top:22px;font-size:13px;line-height:1.5;color:#667085;\">Если это были не вы, ничего не делайте.<br>Ссылка действует сутки.</td></tr>",
+        "</table></td></tr></table></body></html>"
+    ].join("");
+}
+
+async function sendConfirmLink(email, name, link) {
+    if (!mailer.configured()) {
+        throw httpError(503, "Для ящика otklik-rabot@mail.ru ещё нет пароля отправки.");
+    }
+    await mailer.send(email, "Подтверди почту в Отклике", confirmLetter(name, link));
+}
+
 function userById(id) {
     return store.data.users.find(function (item) {
         return item.id === id;
@@ -654,9 +831,70 @@ const server = http.createServer(async function (req, res) {
         }
         if (pathname === "/api/register" && req.method === "POST") {
             const body = await readBody(req);
+            const nameError = nameProblem(body.name);
+            if (nameError) {
+                throw httpError(400, nameError);
+            }
+            const email = cleanEmail(body.email);
+            if (!email) {
+                throw httpError(400, "Почта записана не так");
+            }
+            const password = String(body.password || "");
+            if (password.length < 6) {
+                throw httpError(400, "Пароль короче 6 символов");
+            }
+            if (password.length > 72) {
+                throw httpError(400, "Пароль слишком длинный");
+            }
+            const named = accounts.findByName(cleanName(body.name));
+            const waiting = accounts.findByEmail(email);
+            if (named && (!waiting || named.id !== waiting.id)) {
+                throw httpError(409, "Такое имя уже занято");
+            }
+            if (waiting && waiting.emailVerified !== false) {
+                throw httpError(409, "Такая почта уже есть");
+            }
+            if (!(await domainAcceptsMail(email.split("@")[1]))) {
+                throw httpError(400, "Такой почты нет");
+            }
+            if (waiting && waiting.emailVerified === false && recentConfirm(email)) {
+                send(res, 200, { ok: true, pending: true });
+                return;
+            }
+            const before = accounts.findByEmail(email);
             const user = accounts.register(body);
-            const next = sessions.open(user.id);
-            send(res, 201, { user: user }, { "Set-Cookie": sessionCookie(next) });
+            const token = issueConfirm(email);
+            const link = requestBase(req) + "/?confirm=" + token;
+            try {
+                await sendConfirmLink(email, user.name, link);
+            } catch (error) {
+                store.data.confirms = (store.data.confirms || []).filter(function (row) {
+                    return row.email !== email;
+                });
+                if (!before || before.emailVerified !== false) {
+                    store.data.users = store.data.users.filter(function (item) {
+                        return item.id !== user.id;
+                    });
+                }
+                store.save();
+                if (/получател/.test(String(error.message || ""))) {
+                    throw httpError(400, "Такой почты нет");
+                }
+                throw error.status ? error : httpError(502, error.message || "Письмо не ушло");
+            }
+            send(res, 200, { ok: true, pending: true });
+            return;
+        }
+        if (pathname === "/api/email/confirm" && req.method === "POST") {
+            const body = await readBody(req);
+            const email = takeConfirm(body.token);
+            const user = accounts.findByEmail(email);
+            if (!user) {
+                throw httpError(400, "Ссылка устарела. Зарегистрируйся ещё раз.");
+            }
+            user.emailVerified = true;
+            store.save();
+            send(res, 200, { ok: true });
             return;
         }
         if (pathname === "/api/login" && req.method === "POST") {

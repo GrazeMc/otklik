@@ -36,9 +36,12 @@ class ApiClient {
         return data.user;
     }
 
-    async register(body) {
-        const data = await this.request("/api/register", { method: "POST", body: body });
-        return data.user;
+    register(body) {
+        return this.request("/api/register", { method: "POST", body: body });
+    }
+
+    confirmEmail(body) {
+        return this.request("/api/email/confirm", { method: "POST", body: body });
     }
 
     async login(body) {
