@@ -12,7 +12,7 @@ const ROOT = __dirname;
 const DATA_FILE = path.join(ROOT, "data", "db.json");
 const MAIL_FILE = path.join(ROOT, "data", "mail.json");
 const HH_FILE = path.join(ROOT, "data", "hh.json");
-const HH_REDIRECT = "http://127.0.0.1:" + PORT + "/api/hh/callback";
+const HH_CALLBACK = "/api/hh/callback";
 const FORMATS = ["Офис", "Удалённо", "Гибрид"];
 const STATUSES = ["draft", "sent", "wait", "interview", "offer", "reject"];
 
@@ -583,6 +583,11 @@ function writeJsonFile(file, data) {
 }
 
 function hhKeys() {
+    const fromEnvId = String(process.env.HH_CLIENT_ID || "").trim();
+    const fromEnvSecret = String(process.env.HH_CLIENT_SECRET || "").trim();
+    if (fromEnvId && fromEnvSecret) {
+        return { clientId: fromEnvId, clientSecret: fromEnvSecret };
+    }
     const data = readJsonFile(HH_FILE);
     if (!data || !data.clientId || !data.clientSecret) {
         return null;
@@ -591,6 +596,13 @@ function hhKeys() {
         clientId: String(data.clientId).trim(),
         clientSecret: String(data.clientSecret).trim()
     };
+}
+
+function hhRedirect(req) {
+    if (process.env.HH_REDIRECT) {
+        return String(process.env.HH_REDIRECT).replace(/\/$/, "");
+    }
+    return requestBase(req) + HH_CALLBACK;
 }
 
 function issueResetLink(email) {
@@ -960,7 +972,7 @@ const server = http.createServer(async function (req, res) {
             send(res, 200, {
                 configured: !!hhKeys(),
                 connected: !!(user && user.hh && user.hh.accessToken),
-                redirect: HH_REDIRECT
+                redirect: hhRedirect(req)
             });
             return;
         }
@@ -1009,7 +1021,7 @@ const server = http.createServer(async function (req, res) {
             const redirect = "https://hh.ru/oauth/authorize?response_type=code&role=applicant&client_id="
                 + encodeURIComponent(keys.clientId)
                 + "&state=" + state
-                + "&redirect_uri=" + encodeURIComponent(HH_REDIRECT);
+                + "&redirect_uri=" + encodeURIComponent(hhRedirect(req));
             res.writeHead(302, { Location: redirect });
             res.end();
             return;
@@ -1030,7 +1042,7 @@ const server = http.createServer(async function (req, res) {
                 res.end();
                 return;
             }
-            const token = await hh.exchangeCode(keys, code, HH_REDIRECT);
+            const token = await hh.exchangeCode(keys, code, hhRedirect(req));
             const user = userById(saved.userId);
             if (!user || token.status !== 200 || !token.data.access_token) {
                 res.writeHead(302, { Location: "/?hh=error" });

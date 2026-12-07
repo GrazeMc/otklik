@@ -768,7 +768,7 @@ class TrackerView {
         try {
             const status = await this.api.hhStatus();
             if (!status.configured) {
-                this.openSetup();
+                this.openSetup(status.redirect);
                 this.busy = false;
                 return;
             }
@@ -786,10 +786,14 @@ class TrackerView {
         this.busy = false;
     }
 
-    openSetup() {
+    openSetup(redirect) {
         this.setupMode = "hh";
         document.getElementById("setup-title").textContent = "hh.ru";
         document.getElementById("setup-error").hidden = true;
+        const lead = document.getElementById("setup-lead");
+        if (lead && redirect) {
+            lead.textContent = "В заявке hh.ru в поле Redirect URI впиши " + redirect + ", сохрани заявку и укажи здесь Client ID и секрет.";
+        }
         document.getElementById("setup").classList.add("open");
     }
 

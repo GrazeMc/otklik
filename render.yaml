@@ -28,3 +28,9 @@ services:
         value: otklik-rabot@mail.ru
       - key: MAIL_PASS
         sync: false
+      - key: HH_REDIRECT
+        value: https://otklik-ot9l.onrender.com/api/hh/callback
+      - key: HH_CLIENT_ID
+        sync: false
+      - key: HH_CLIENT_SECRET
+        sync: false
