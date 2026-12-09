@@ -899,14 +899,21 @@ h1 {
   position: fixed;
   inset: 0;
   z-index: 20;
-  display: none;
+  display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px 16px;
-  background: rgba(16, 20, 28, 0.48);
+  background: rgba(16, 20, 28, 0);
+  visibility: hidden;
+  pointer-events: none;
+  transition: background 0.22s ease, visibility 0.22s ease;
 }
 
-.modal.open { display: flex; }
+.modal.open {
+  background: rgba(16, 20, 28, 0.48);
+  visibility: visible;
+  pointer-events: auto;
+}
 
 .sheet {
   display: flex;
@@ -917,6 +924,14 @@ h1 {
   background: #fff;
   border-radius: 16px;
   box-shadow: 0 24px 80px rgba(16, 24, 40, 0.28);
+  opacity: 0;
+  transform: translateY(16px) scale(0.98);
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.modal.open .sheet {
+  opacity: 1;
+  transform: none;
 }
 
 .sheet-head {
@@ -1016,8 +1031,19 @@ h1 {
   background: #101828;
   color: #fff;
   font-size: 13px;
-  transform: translateX(-50%);
   box-shadow: 0 12px 28px rgba(16, 24, 40, 0.22);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateX(-50%) translateY(10px);
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease;
+}
+
+.notice.show {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateX(-50%);
 }
 
 .notice button {
@@ -1120,7 +1146,9 @@ textarea:focus-visible { outline: none; }
     max-height: calc(100vh - 12px);
     max-height: calc(100dvh - 12px);
     border-radius: 16px 16px 0 0;
+    transform: translateY(100%);
   }
+  .modal.open .sheet { transform: none; }
   .sheet-actions { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
   .link-row { flex-direction: column; }
   .link-row .quiet { width: 100%; height: 44px; }
@@ -1129,7 +1157,10 @@ textarea:focus-visible { outline: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .primary:hover { transition: none; }
+  .primary:hover,
+  .modal,
+  .sheet,
+  .notice { transition: none; }
 }
 
 html.theme-dark {
@@ -1144,6 +1175,7 @@ html.theme-dark {
 
 html.theme-dark .shell { background: #141922; }
 html.theme-dark .topbar { background: rgba(20, 25, 34, 0.94); }
+html.theme-dark .sheet-actions { background: #1c2330; }
 html.theme-dark .card,
 html.theme-dark .sheet,
 html.theme-dark .field input,

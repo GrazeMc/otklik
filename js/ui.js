@@ -212,15 +212,16 @@ class Notice {
             button.textContent = "Вернуть";
             button.addEventListener("click", function () {
                 clearTimeout(Notice.timer);
-                node.hidden = true;
+                node.classList.remove("show");
                 onUndo();
             });
             node.appendChild(button);
         }
         node.hidden = false;
+        node.classList.add("show");
         clearTimeout(Notice.timer);
         Notice.timer = setTimeout(function () {
-            node.hidden = true;
+            node.classList.remove("show");
         }, wait);
     }
 }
