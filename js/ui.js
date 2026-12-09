@@ -594,8 +594,10 @@ class TrackerView {
                 view.open(null);
             }
         });
-        document.getElementById("theme").addEventListener("click", function () {
-            const dark = !document.documentElement.classList.contains("theme-dark");
+        const theme = document.getElementById("theme");
+        theme.checked = document.documentElement.classList.contains("theme-dark");
+        theme.addEventListener("change", function () {
+            const dark = theme.checked;
             document.documentElement.classList.toggle("theme-dark", dark);
             try {
                 localStorage.setItem("otklik-theme", dark ? "dark" : "light");
@@ -604,7 +606,10 @@ class TrackerView {
             if (meta) {
                 meta.content = dark ? "#10141c" : "#f4f6f9";
             }
-            this.textContent = dark ? "Светлая тема" : "Тёмная тема";
+        });
+        const alerts = document.getElementById("alerts");
+        alerts.addEventListener("change", function () {
+            view.setAlerts(alerts.checked);
         });
     }
 
@@ -627,8 +632,9 @@ class TrackerView {
             return item.id === savedStatus;
         });
         this.status = known ? savedStatus : "all";
-        const themeButton = document.getElementById("theme");
-        themeButton.textContent = document.documentElement.classList.contains("theme-dark") ? "Светлая тема" : "Тёмная тема";
+        const alerts = document.getElementById("alerts");
+        alerts.checked = this.alertsOn();
+        this.notifyDue();
         this.search = "";
         document.getElementById("search").value = "";
         this.render();
@@ -1012,11 +1018,88 @@ class TrackerView {
         }
     }
 
+    alertsOn() {
+        try {
+            return localStorage.getItem("otklik-alerts") === "on" && "Notification" in window && Notification.permission === "granted";
+        } catch (error) {
+            return false;
+        }
+    }
+
+    async setAlerts(want) {
+        const box = document.getElementById("alerts");
+        if (!want) {
+            try {
+                localStorage.setItem("otklik-alerts", "off");
+            } catch (error) {}
+            return;
+        }
+        if (!("Notification" in window)) {
+            box.checked = false;
+            Notice.show("Этот браузер не показывает уведомления");
+            return;
+        }
+        let permission = Notification.permission;
+        if (permission === "default") {
+            permission = await Notification.requestPermission();
+        }
+        if (permission !== "granted") {
+            box.checked = false;
+            try {
+                localStorage.setItem("otklik-alerts", "off");
+            } catch (error) {}
+            Notice.show("Разреши уведомления в настройках браузера");
+            return;
+        }
+        try {
+            localStorage.setItem("otklik-alerts", "on");
+            localStorage.removeItem("otklik-alert-stamp");
+        } catch (error) {}
+        this.notifyDue();
+    }
+
+    notifyDue() {
+        if (this.preview || !this.alertsOn()) {
+            return;
+        }
+        const due = this.tracker.due(this.today, "");
+        if (!due.length) {
+            return;
+        }
+        const stamp = this.today + ":" + due.length;
+        try {
+            if (localStorage.getItem("otklik-alert-stamp") === stamp) {
+                return;
+            }
+            localStorage.setItem("otklik-alert-stamp", stamp);
+        } catch (error) {
+            return;
+        }
+        const names = due.slice(0, 3).map(function (item) {
+            return item.company;
+        }).filter(Boolean).join(", ");
+        const note = new Notification(due.length === 1 ? "Пора написать" : "Пора написать: " + due.length, {
+            body: names || "Есть отклики со сроком",
+            lang: "ru"
+        });
+        const view = this;
+        note.onclick = function () {
+            window.focus();
+            view.status = "today";
+            try {
+                localStorage.setItem("otklik-status", "today");
+            } catch (error) {}
+            view.render();
+            note.close();
+        };
+    }
+
     render() {
         this.renderFilters();
         this.renderHead();
         document.getElementById("clear-search").hidden = this.search.trim() === "";
         this.renderBoard();
+        this.notifyDue();
     }
 
     renderHead() {

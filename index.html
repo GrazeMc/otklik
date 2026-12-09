@@ -110,7 +110,18 @@
         <p class="side-label">Статусы</p>
         <nav class="filters" id="filters" aria-label="Статусы"></nav>
         <div class="side-foot">
-        <button class="ghost" id="theme" type="button">Тёмная тема</button>
+        <div class="side-tools">
+          <label class="switch-row">
+            <span>Тёмная</span>
+            <input id="theme" type="checkbox">
+            <i></i>
+          </label>
+          <label class="switch-row">
+            <span>Напоминания</span>
+            <input id="alerts" type="checkbox">
+            <i></i>
+          </label>
+        </div>
         <button class="ghost" id="hh-sync" type="button">Забрать с hh.ru</button>
         <button class="ghost" id="download" type="button">Скачать CSV</button>
         <button class="ghost" id="download-json" type="button">Скачать JSON</button>
