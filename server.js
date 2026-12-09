@@ -16,30 +16,21 @@ const HH_CALLBACK = "/api/hh/callback";
 const FORMATS = ["Офис", "Удалённо", "Гибрид"];
 const STATUSES = ["draft", "sent", "wait", "interview", "offer", "reject"];
 
+const SCHEMA = [
+    "create table if not exists users (id text primary key, name text not null, email text not null unique, email_verified boolean not null default false, salt text not null, hash text not null, created_at timestamptz not null, hh jsonb)",
+    "create table if not exists sessions (token text primary key, user_id text not null references users(id) on delete cascade, expires bigint not null)",
+    "create table if not exists applications (id text primary key, user_id text not null references users(id) on delete cascade, company text not null, role text not null, direction text not null default '', format text not null, city text not null default '', link text not null default '', applied_at text not null default '', next_at text not null default '', status text not null, note text not null default '', hh_id text not null default '')",
+    "create unique index if not exists applications_user_hh on applications (user_id, hh_id) where hh_id <> ''",
+    "create table if not exists resets (hash text primary key, email text not null, expires bigint not null, sent_at bigint not null)",
+    "create table if not exists confirms (hash text primary key, email text not null, expires bigint not null, sent_at bigint not null)",
+    "create table if not exists oauth_states (state text primary key, user_id text not null references users(id) on delete cascade, expires bigint not null)"
+];
+
 class Store {
-    constructor(file) {
-        this.file = file;
+    constructor() {
         this.pool = null;
         this.writeChain = Promise.resolve();
         this.data = { users: [], sessions: [], applications: [], resets: [], confirms: [], states: [] };
-        if (!process.env.DATABASE_URL) {
-            this.loadFile();
-        }
-    }
-
-    loadFile() {
-        fs.mkdirSync(path.dirname(this.file), { recursive: true });
-        if (!fs.existsSync(this.file)) {
-            this.save();
-            return;
-        }
-        try {
-            this.data = JSON.parse(fs.readFileSync(this.file, "utf8"));
-        } catch (error) {
-            fs.renameSync(this.file, this.file + ".broken");
-            this.save();
-        }
-        this.normalize();
     }
 
     normalize() {
@@ -51,38 +42,175 @@ class Store {
         this.data.states = this.data.states || [];
     }
 
-    async useDatabase(url) {
+    async open(url) {
         const { Pool } = require("pg");
+        const remote = url.indexOf("localhost") === -1 && url.indexOf("127.0.0.1") === -1;
         this.pool = new Pool({
             connectionString: url,
-            ssl: url.indexOf("localhost") === -1 ? { rejectUnauthorized: false } : false
+            ssl: remote ? { rejectUnauthorized: false } : false
         });
-        await this.pool.query("create table if not exists app_state (id integer primary key, doc jsonb not null)");
-        const found = await this.pool.query("select doc from app_state where id = 1");
-        if (found.rows[0] && found.rows[0].doc) {
-            this.data = found.rows[0].doc;
+        for (const statement of SCHEMA) {
+            await this.pool.query(statement);
         }
+        await this.load();
+        await this.importFileIfEmpty();
+    }
+
+    async load() {
+        const users = await this.pool.query("select * from users order by created_at");
+        const sessions = await this.pool.query("select * from sessions");
+        const applications = await this.pool.query("select * from applications");
+        const resets = await this.pool.query("select * from resets");
+        const confirms = await this.pool.query("select * from confirms");
+        const states = await this.pool.query("select * from oauth_states");
+        this.data.users = users.rows.map(function (row) {
+            const user = {
+                id: row.id,
+                name: row.name,
+                email: row.email,
+                emailVerified: row.email_verified,
+                salt: row.salt,
+                hash: row.hash,
+                createdAt: new Date(row.created_at).toISOString()
+            };
+            if (row.hh) {
+                user.hh = row.hh;
+            }
+            return user;
+        });
+        this.data.sessions = sessions.rows.map(function (row) {
+            return { token: row.token, userId: row.user_id, expires: Number(row.expires) };
+        });
+        this.data.applications = applications.rows.map(function (row) {
+            return {
+                id: row.id,
+                userId: row.user_id,
+                company: row.company,
+                role: row.role,
+                direction: row.direction,
+                format: row.format,
+                city: row.city,
+                link: row.link,
+                appliedAt: row.applied_at,
+                nextAt: row.next_at,
+                status: row.status,
+                note: row.note,
+                hhId: row.hh_id || ""
+            };
+        });
+        this.data.resets = resets.rows.map(function (row) {
+            return { email: row.email, hash: row.hash, expires: Number(row.expires), sentAt: Number(row.sent_at) };
+        });
+        this.data.confirms = confirms.rows.map(function (row) {
+            return { email: row.email, hash: row.hash, expires: Number(row.expires), sentAt: Number(row.sent_at) };
+        });
+        this.data.states = states.rows.map(function (row) {
+            return { state: row.state, userId: row.user_id, expires: Number(row.expires) };
+        });
         this.normalize();
-        await this.persist();
+    }
+
+    async importFileIfEmpty() {
+        if (this.data.users.length || !fs.existsSync(DATA_FILE)) {
+            return;
+        }
+        let parsed;
+        try {
+            parsed = JSON.parse(fs.readFileSync(DATA_FILE, "utf8"));
+        } catch (error) {
+            return;
+        }
+        this.data = parsed;
+        this.normalize();
+        await this.writeAll(JSON.parse(JSON.stringify(this.data)));
+        fs.renameSync(DATA_FILE, DATA_FILE + ".imported");
+    }
+
+    async writeAll(snapshot) {
+        const client = await this.pool.connect();
+        try {
+            await client.query("begin");
+            await client.query("delete from oauth_states");
+            await client.query("delete from confirms");
+            await client.query("delete from resets");
+            await client.query("delete from sessions");
+            await client.query("delete from applications");
+            await client.query("delete from users");
+            for (const user of snapshot.users) {
+                await client.query(
+                    "insert into users (id, name, email, email_verified, salt, hash, created_at, hh) values ($1, $2, $3, $4, $5, $6, $7, $8::jsonb)",
+                    [
+                        user.id,
+                        user.name,
+                        user.email,
+                        user.emailVerified !== false,
+                        user.salt,
+                        user.hash,
+                        user.createdAt,
+                        user.hh ? JSON.stringify(user.hh) : null
+                    ]
+                );
+            }
+            for (const row of snapshot.sessions) {
+                await client.query(
+                    "insert into sessions (token, user_id, expires) values ($1, $2, $3)",
+                    [row.token, row.userId, row.expires]
+                );
+            }
+            for (const row of snapshot.applications) {
+                await client.query(
+                    "insert into applications (id, user_id, company, role, direction, format, city, link, applied_at, next_at, status, note, hh_id) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+                    [
+                        row.id,
+                        row.userId,
+                        row.company,
+                        row.role,
+                        row.direction || "",
+                        row.format,
+                        row.city || "",
+                        row.link || "",
+                        row.appliedAt || "",
+                        row.nextAt || "",
+                        row.status,
+                        row.note || "",
+                        row.hhId || ""
+                    ]
+                );
+            }
+            for (const row of snapshot.resets) {
+                await client.query(
+                    "insert into resets (hash, email, expires, sent_at) values ($1, $2, $3, $4)",
+                    [row.hash, row.email, row.expires, row.sentAt]
+                );
+            }
+            for (const row of snapshot.confirms) {
+                await client.query(
+                    "insert into confirms (hash, email, expires, sent_at) values ($1, $2, $3, $4)",
+                    [row.hash, row.email, row.expires, row.sentAt]
+                );
+            }
+            for (const row of snapshot.states) {
+                await client.query(
+                    "insert into oauth_states (state, user_id, expires) values ($1, $2, $3)",
+                    [row.state, row.userId, row.expires]
+                );
+            }
+            await client.query("commit");
+        } catch (error) {
+            await client.query("rollback");
+            throw error;
+        } finally {
+            client.release();
+        }
     }
 
     save() {
-        if (this.pool) {
-            const snapshot = JSON.stringify(this.data);
-            this.writeChain = this.writeChain.then(() => {
-                return this.pool.query(
-                    "insert into app_state (id, doc) values (1, $1::jsonb) on conflict (id) do update set doc = excluded.doc",
-                    [snapshot]
-                );
-            }).catch(function (error) {
-                console.log("db", error.message);
-            });
-            return;
-        }
-        const tmp = this.file + ".tmp";
-        fs.mkdirSync(path.dirname(this.file), { recursive: true });
-        fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2));
-        fs.renameSync(tmp, this.file);
+        const snapshot = JSON.parse(JSON.stringify(this.data));
+        this.writeChain = this.writeChain.then(() => {
+            return this.writeAll(snapshot);
+        }).catch(function (error) {
+            console.log("db", error.message);
+        });
     }
 
     persist() {
@@ -142,8 +270,8 @@ class AccountBook {
         if (!email) {
             throw httpError(400, "Почта записана не так");
         }
-        if (password.length < 6) {
-            throw httpError(400, "Пароль короче 6 символов");
+        if (password.length < 8) {
+            throw httpError(400, "Пароль короче 8 символов");
         }
         if (password.length > 72) {
             throw httpError(400, "Пароль слишком длинный");
@@ -815,7 +943,119 @@ const types = {
     ".woff2": "font/woff2"
 };
 
-const store = new Store(DATA_FILE);
+const store = new Store();
+
+const GLYPHS = {
+    A: ["01110", "10001", "10001", "11111", "10001", "10001", "10001"],
+    B: ["11110", "10001", "10001", "11110", "10001", "10001", "11110"],
+    C: ["01111", "10000", "10000", "10000", "10000", "10000", "01111"],
+    D: ["11110", "10001", "10001", "10001", "10001", "10001", "11110"],
+    E: ["11111", "10000", "10000", "11110", "10000", "10000", "11111"],
+    F: ["11111", "10000", "10000", "11110", "10000", "10000", "10000"],
+    G: ["01111", "10000", "10000", "10111", "10001", "10001", "01111"],
+    H: ["10001", "10001", "10001", "11111", "10001", "10001", "10001"],
+    J: ["00111", "00010", "00010", "00010", "00010", "10010", "01100"],
+    K: ["10001", "10010", "10100", "11000", "10100", "10010", "10001"],
+    L: ["10000", "10000", "10000", "10000", "10000", "10000", "11111"],
+    M: ["10001", "11011", "10101", "10101", "10001", "10001", "10001"],
+    N: ["10001", "11001", "10101", "10011", "10001", "10001", "10001"],
+    P: ["11110", "10001", "10001", "11110", "10000", "10000", "10000"],
+    R: ["11110", "10001", "10001", "11110", "10100", "10010", "10001"],
+    S: ["01111", "10000", "10000", "01110", "00001", "00001", "11110"],
+    T: ["11111", "00100", "00100", "00100", "00100", "00100", "00100"],
+    U: ["10001", "10001", "10001", "10001", "10001", "10001", "01110"],
+    V: ["10001", "10001", "10001", "10001", "10001", "01010", "00100"],
+    W: ["10001", "10001", "10001", "10101", "10101", "10101", "01010"],
+    X: ["10001", "10001", "01010", "00100", "01010", "10001", "10001"],
+    Y: ["10001", "10001", "01010", "00100", "00100", "00100", "00100"],
+    Z: ["11111", "00001", "00010", "00100", "01000", "10000", "11111"],
+    "2": ["01110", "10001", "00001", "00010", "00100", "01000", "11111"],
+    "3": ["11110", "00001", "00001", "01110", "00001", "00001", "11110"],
+    "4": ["00010", "00110", "01010", "10010", "11111", "00010", "00010"],
+    "5": ["11111", "10000", "10000", "11110", "00001", "00001", "11110"],
+    "6": ["01110", "10000", "10000", "11110", "10001", "10001", "01110"],
+    "7": ["11111", "00001", "00010", "00100", "01000", "01000", "01000"],
+    "8": ["01110", "10001", "10001", "01110", "10001", "10001", "01110"],
+    "9": ["01110", "10001", "10001", "01111", "00001", "00001", "01110"]
+};
+
+const captchaBook = new Map();
+const rateBook = new Map();
+
+function clientIp(req) {
+    return String(req.socket.remoteAddress || "local");
+}
+
+function rateLimit(req, name, limit, windowMs) {
+    const key = name + ":" + clientIp(req);
+    const now = Date.now();
+    const hits = (rateBook.get(key) || []).filter(function (time) {
+        return now - time < windowMs;
+    });
+    if (hits.length >= limit) {
+        throw httpError(429, "Слишком много попыток. Подожди пару минут.");
+    }
+    hits.push(now);
+    rateBook.set(key, hits);
+}
+
+function drawCaptcha(text) {
+    const scale = 4;
+    const gap = 8;
+    const width = 16 + text.length * (5 * scale + gap);
+    const height = 56;
+    const parts = [
+        '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height + '" viewBox="0 0 ' + width + " " + height + '">',
+        '<rect width="100%" height="100%" fill="#eef2f6"/>'
+    ];
+    for (let n = 0; n < 7; n++) {
+        const y1 = 4 + (n * 7) % 40;
+        const y2 = 18 + ((n * 11) % 34);
+        parts.push('<line x1="0" y1="' + y1 + '" x2="' + width + '" y2="' + y2 + '" stroke="#c5ced8" stroke-width="1"/>');
+    }
+    for (let i = 0; i < text.length; i++) {
+        const rows = GLYPHS[text[i]];
+        const left = 10 + i * (5 * scale + gap);
+        rows.forEach(function (row, y) {
+            for (let x = 0; x < row.length; x++) {
+                if (row[x] !== "1") {
+                    continue;
+                }
+                parts.push('<rect x="' + (left + x * scale) + '" y="' + (12 + y * scale) + '" width="' + scale + '" height="' + scale + '" fill="#172033"/>');
+            }
+        });
+    }
+    parts.push("</svg>");
+    return parts.join("");
+}
+
+function issueCaptcha() {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let text = "";
+    const now = Date.now();
+    captchaBook.forEach(function (row, id) {
+        if (row.expires < now) {
+            captchaBook.delete(id);
+        }
+    });
+    for (let i = 0; i < 5; i++) {
+        text += alphabet[crypto.randomInt(alphabet.length)];
+    }
+    const id = crypto.randomBytes(16).toString("hex");
+    captchaBook.set(id, { answer: text, expires: now + 5 * 60 * 1000 });
+    return { id: id, svg: drawCaptcha(text) };
+}
+
+function takeCaptcha(id, answer) {
+    const row = captchaBook.get(String(id || ""));
+    if (row) {
+        captchaBook.delete(String(id));
+    }
+    const given = String(answer || "").trim().toUpperCase();
+    if (!row || row.expires < Date.now() || given !== row.answer) {
+        throw httpError(400, "Символы с картинки не те");
+    }
+}
 const accounts = new AccountBook(store);
 const sessions = new SessionBook(store);
 const applications = new ApplicationBook(store);
@@ -841,8 +1081,15 @@ const server = http.createServer(async function (req, res) {
             send(res, 200, { user: accounts.publicUser(user) });
             return;
         }
+        if (pathname === "/api/captcha" && req.method === "GET") {
+            rateLimit(req, "captcha", 30, 10 * 60 * 1000);
+            send(res, 200, issueCaptcha());
+            return;
+        }
         if (pathname === "/api/register" && req.method === "POST") {
+            rateLimit(req, "register", 5, 15 * 60 * 1000);
             const body = await readBody(req);
+            takeCaptcha(body.captchaId, body.captcha);
             const nameError = nameProblem(body.name);
             if (nameError) {
                 throw httpError(400, nameError);
@@ -852,8 +1099,8 @@ const server = http.createServer(async function (req, res) {
                 throw httpError(400, "Почта записана не так");
             }
             const password = String(body.password || "");
-            if (password.length < 6) {
-                throw httpError(400, "Пароль короче 6 символов");
+            if (password.length < 8) {
+                throw httpError(400, "Пароль короче 8 символов");
             }
             if (password.length > 72) {
                 throw httpError(400, "Пароль слишком длинный");
@@ -910,6 +1157,7 @@ const server = http.createServer(async function (req, res) {
             return;
         }
         if (pathname === "/api/login" && req.method === "POST") {
+            rateLimit(req, "login", 8, 15 * 60 * 1000);
             const body = await readBody(req);
             const user = accounts.login(body);
             const next = sessions.open(user.id);
@@ -917,6 +1165,7 @@ const server = http.createServer(async function (req, res) {
             return;
         }
         if (pathname === "/api/password/forgot" && req.method === "POST") {
+            rateLimit(req, "forgot", 5, 60 * 60 * 1000);
             const body = await readBody(req);
             const email = cleanEmail(body.email);
             if (!email) {
@@ -940,10 +1189,11 @@ const server = http.createServer(async function (req, res) {
             return;
         }
         if (pathname === "/api/password/reset" && req.method === "POST") {
+            rateLimit(req, "reset", 8, 15 * 60 * 1000);
             const body = await readBody(req);
             const password = String(body.password || "");
-            if (password.length < 6) {
-                throw httpError(400, "Пароль короче 6 символов");
+            if (password.length < 8) {
+                throw httpError(400, "Пароль короче 8 символов");
             }
             if (password.length > 72) {
                 throw httpError(400, "Пароль слишком длинный");
@@ -1139,7 +1389,7 @@ const server = http.createServer(async function (req, res) {
         res.writeHead(200, {
             "Content-Type": types[ext] || "application/octet-stream",
             "Content-Length": bytes.length,
-            "Cache-Control": "no-cache"
+            "Cache-Control": "no-store"
         });
         res.end(bytes);
     } catch (error) {
@@ -1156,10 +1406,34 @@ server.on("error", function (error) {
     throw error;
 });
 
-async function main() {
-    if (process.env.DATABASE_URL) {
-        await store.useDatabase(process.env.DATABASE_URL);
+async function startLocalPostgres() {
+    const loaded = await import("embedded-postgres");
+    const EmbeddedPostgres = loaded.default;
+    const cluster = new EmbeddedPostgres({
+        databaseDir: path.join(ROOT, "data", "pg"),
+        user: "otklik",
+        password: "otklik",
+        port: 54329,
+        persistent: true,
+        autoRehydrateSymlinks: true
+    });
+    if (!fs.existsSync(path.join(ROOT, "data", "pg", "PG_VERSION"))) {
+        await cluster.initialise();
     }
+    await cluster.start();
+    const client = cluster.getPgClient("postgres");
+    await client.connect();
+    const found = await client.query("select 1 from pg_database where datname = $1", ["otklik"]);
+    if (!found.rows[0]) {
+        await client.query("create database otklik");
+    }
+    await client.end();
+    return "postgres://otklik:otklik@127.0.0.1:54329/otklik";
+}
+
+async function main() {
+    const url = process.env.DATABASE_URL || await startLocalPostgres();
+    await store.open(url);
     server.listen(PORT, "0.0.0.0", function () {
         console.log("Отклик на этом компьютере: http://127.0.0.1:" + PORT);
         console.log("Отклик с телефона в той же сети: http://" + lanAddress() + ":" + PORT);

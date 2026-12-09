@@ -183,6 +183,7 @@ class AuthScreen {
         this.onReady = onReady;
         this.mode = "login";
         this.resetToken = "";
+        this.captchaId = "";
         this.form = document.getElementById("auth-form");
         this.error = document.getElementById("auth-error");
         this.submitButton = document.getElementById("auth-submit");
@@ -208,10 +209,13 @@ class AuthScreen {
             this.setAttribute("aria-pressed", show ? "true" : "false");
             this.setAttribute("aria-label", show ? "Скрыть пароль" : "Показать пароль");
         });
-        ["name", "email", "password", "password2", "code"].forEach(function (id) {
+        ["name", "email", "password", "password2", "code", "captcha"].forEach(function (id) {
             document.getElementById(id).addEventListener("input", function () {
                 this.classList.remove("invalid");
             });
+        });
+        document.getElementById("captcha-refresh").addEventListener("click", function () {
+            screen.loadCaptcha();
         });
     }
 
@@ -250,6 +254,10 @@ class AuthScreen {
         document.getElementById("code-wrap").hidden = true;
         document.getElementById("password-wrap").hidden = forgot || confirm;
         document.getElementById("password2-wrap").hidden = !(register || reset);
+        document.getElementById("captcha-wrap").hidden = !register;
+        if (register) {
+            this.loadCaptcha();
+        }
         document.getElementById("forgot-row").hidden = mode !== "login";
         this.submitButton.hidden = confirm;
         document.getElementById("switch-auth").parentElement.hidden = confirm;
@@ -266,13 +274,14 @@ class AuthScreen {
         document.getElementById("switch-label").textContent = register ? "Уже есть аккаунт?" : (mode === "login" ? "Нет аккаунта?" : "Вспомнил пароль?");
         document.getElementById("switch-auth").textContent = register ? "Войти" : (mode === "login" ? "Регистрация" : "Войти");
         document.getElementById("password").setAttribute("autocomplete", register || reset ? "new-password" : "current-password");
+        document.getElementById("password").placeholder = register || reset ? "Не короче 8 символов" : "";
         this.error.hidden = true;
         this.error.classList.remove("ok");
         this.clearInvalid();
     }
 
     clearInvalid() {
-        ["name", "email", "password", "password2", "code"].forEach(function (id) {
+        ["name", "email", "password", "password2", "code", "captcha"].forEach(function (id) {
             document.getElementById(id).classList.remove("invalid");
         });
     }
@@ -310,8 +319,12 @@ class AuthScreen {
             this.fail(name.length < 2 ? "Напиши имя" : "Имя записано не так", "name");
             return;
         }
-        if (mode !== "forgot" && password.length < 6) {
-            this.fail("Пароль короче 6 символов", "password");
+        if (mode !== "forgot" && password.length < 8) {
+            this.fail("Пароль короче 8 символов", "password");
+            return;
+        }
+        if (mode === "register" && document.getElementById("captcha").value.trim().length < 5) {
+            this.fail("Впиши символы с картинки", "captcha");
             return;
         }
         if ((mode === "register" || mode === "reset") && password !== again) {
@@ -341,7 +354,13 @@ class AuthScreen {
                 return;
             }
             if (mode === "register") {
-                await this.api.register({ name: name, email: email, password: password });
+                await this.api.register({
+                    name: name,
+                    email: email,
+                    password: password,
+                    captchaId: this.captchaId,
+                    captcha: document.getElementById("captcha").value
+                });
                 this.form.reset();
                 document.getElementById("password").type = "password";
                 this.setMode("login");
@@ -354,11 +373,28 @@ class AuthScreen {
             await this.onReady(user);
         } catch (error) {
             const message = error.message || "Не вышло";
-            const field = /имя/i.test(message) ? "name" : (/почт/i.test(message) ? "email" : "");
+            const field = /картинк/i.test(message) ? "captcha" : (/имя/i.test(message) ? "name" : (/почт/i.test(message) ? "email" : ""));
+            if (mode === "register") {
+                this.loadCaptcha();
+            }
             this.fail(message, field);
         } finally {
             this.submitButton.disabled = false;
             this.submitButton.textContent = this.buttonLabel();
+        }
+    }
+
+    async loadCaptcha() {
+        const box = document.getElementById("captcha-image");
+        const input = document.getElementById("captcha");
+        input.value = "";
+        try {
+            const data = await this.api.captcha();
+            this.captchaId = data.id;
+            box.innerHTML = data.svg;
+        } catch (error) {
+            this.captchaId = "";
+            box.textContent = "Не вышло загрузить картинку";
         }
     }
 
@@ -631,6 +667,12 @@ class TrackerView {
     }
 
     onBoardClick(event) {
+        const armed = document.querySelector("#board [data-armed='1']");
+        const hit = event.target.closest("[data-act='del']");
+        if (armed && armed !== hit) {
+            armed.removeAttribute("data-armed");
+            armed.textContent = "Удалить";
+        }
         if (event.target.closest("#preview-back")) {
             this.hidePreview();
             return;
@@ -840,16 +882,22 @@ class TrackerView {
             document.getElementById("summary").textContent = "";
             return;
         }
+        const summary = document.getElementById("summary");
         const parts = [
             numbers.total + " " + plural(numbers.total, "отклик", "отклика", "откликов"),
-            numbers.active + " в работе",
-            numbers.interviews + " " + plural(numbers.interviews, "собеседование", "собеседования", "собеседований"),
-            numbers.offers + " " + plural(numbers.offers, "оффер", "оффера", "офферов")
+            numbers.active + " в работе"
         ];
-        if (late) {
-            parts.push(late + " " + plural(late, "ждёт напоминания", "ждут напоминания", "ждут напоминания"));
+        if (numbers.interviews) {
+            parts.push(numbers.interviews + " " + plural(numbers.interviews, "собеседование", "собеседования", "собеседований"));
         }
-        document.getElementById("summary").textContent = parts.join(" · ");
+        if (numbers.offers) {
+            parts.push(numbers.offers + " " + plural(numbers.offers, "оффер", "оффера", "офферов"));
+        }
+        if (late) {
+            parts.unshift(late + " " + plural(late, "пора напомнить", "ждут напоминания", "ждут напоминания"));
+        }
+        summary.textContent = parts.join(" · ");
+        summary.classList.toggle("hot", late > 0);
     }
 
     renderFilters() {
@@ -939,9 +987,10 @@ class TrackerView {
                 el("p", { text: "Сбрось поиск или выбери другой статус." })
             ]);
         }
+        const who = this.user && this.user.name ? String(this.user.name).split(" ")[0] : "";
         return el("div", { class: "empty" }, [
-            el("strong", { text: "Пока пусто" }),
-            el("p", { text: "Добавь компанию, куда собираешься отправить отклик." }),
+            el("strong", { text: who ? who + ", список ещё пустой" : "Список ещё пустой" }),
+            el("p", { text: "Запиши, куда отправил отклик и когда написать снова. Если день пройдёт, карточка подсветится сама." }),
             el("div", { class: "empty-actions" }, [
                 el("button", { type: "button", class: "primary", id: "empty-add", text: "Новый отклик" }),
                 el("button", { type: "button", class: "quiet", id: "empty-sample", text: "Показать пример" })

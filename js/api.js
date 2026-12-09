@@ -36,6 +36,10 @@ class ApiClient {
         return data.user;
     }
 
+    captcha() {
+        return this.request("/api/captcha");
+    }
+
     register(body) {
         return this.request("/api/register", { method: "POST", body: body });
     }
