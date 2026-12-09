@@ -3,6 +3,19 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4f6f9">
+  <link rel="manifest" href="/manifest.json">
+  <link rel="apple-touch-icon" href="/assets/icon-180.png">
+  <script>
+    try {
+      var savedTheme = localStorage.getItem("otklik-theme");
+      var preferDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      if ((savedTheme || (preferDark ? "dark" : "light")) === "dark") {
+        document.documentElement.classList.add("theme-dark");
+        document.querySelector('meta[name="theme-color"]').content = "#10141c";
+      }
+    } catch (error) {}
+  </script>
   <title>Отклик</title>
   <meta name="description" content="Список откликов на стажировки: компания, статус и день, когда пора написать снова.">
   <meta property="og:title" content="Отклик — учёт откликов на стажировки">
@@ -15,6 +28,7 @@
   <link rel="stylesheet" href="css/app.css">
 </head>
 <body class="booting">
+  <div class="boot-mark">Отклик</div>
   <section class="auth" id="auth" hidden>
     <aside class="story">
       <div class="brand">
@@ -96,6 +110,7 @@
         <p class="side-label">Статусы</p>
         <nav class="filters" id="filters" aria-label="Статусы"></nav>
         <div class="side-foot">
+        <button class="ghost" id="theme" type="button">Тёмная тема</button>
         <button class="ghost" id="hh-sync" type="button">Забрать с hh.ru</button>
         <button class="ghost" id="download" type="button">Скачать CSV</button>
         <button class="ghost" id="download-json" type="button">Скачать JSON</button>

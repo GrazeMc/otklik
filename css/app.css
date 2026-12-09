@@ -79,6 +79,17 @@ button, input, select, textarea { font-family: inherit; }
 button { cursor: pointer; }
 ::selection { background: #dbe6ff; }
 
+.boot-mark {
+  display: none;
+  height: 100vh;
+  place-items: center;
+  color: var(--ink);
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+
+.booting .boot-mark { display: grid; }
 .booting .auth,
 .booting .app { visibility: hidden; }
 
@@ -1073,3 +1084,58 @@ textarea:focus-visible { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   .primary:hover { transition: none; }
 }
+
+html.theme-dark {
+  --ink: #f2f4f7;
+  --muted: #98a2b3;
+  --line: #2a3344;
+  --line-strong: #3d4a60;
+  --bg: #0e1218;
+  --desk: #090c11;
+  --danger: #fda29b;
+}
+
+html.theme-dark .shell { background: #141922; }
+html.theme-dark .topbar { background: rgba(20, 25, 34, 0.94); }
+html.theme-dark .card,
+html.theme-dark .sheet,
+html.theme-dark .field input,
+html.theme-dark .pw input,
+html.theme-dark .form-grid input,
+html.theme-dark .form-grid select,
+html.theme-dark .form-grid textarea,
+html.theme-dark .search input,
+html.theme-dark .quiet,
+html.theme-dark .card-actions button,
+html.theme-dark #captcha-refresh,
+html.theme-dark #captcha-image {
+  background: #1c2330;
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+html.theme-dark .card:hover { border-color: #546178; }
+html.theme-dark .role,
+html.theme-dark .group-head h2,
+html.theme-dark .auth-card h1,
+html.theme-dark .field > span:first-child,
+html.theme-dark .form-grid label { color: var(--ink); }
+html.theme-dark .meta,
+html.theme-dark .dates,
+html.theme-dark .note,
+html.theme-dark .empty p,
+html.theme-dark #auth-lead,
+html.theme-dark .setup-lead { color: #b7c0ce; }
+html.theme-dark .pill { background: #243044; color: #e4e7ec; }
+html.theme-dark .flag.late { background: #3b1512; color: #fda29b; }
+html.theme-dark .flag.soon { background: #3b2a10; color: #fec84b; }
+html.theme-dark .icon:hover,
+html.theme-dark .pw button:hover,
+html.theme-dark .card-actions button:hover,
+html.theme-dark .quiet:hover { background: #2a3344; color: #fff; }
+html.theme-dark .card-actions .danger,
+html.theme-dark .danger-text { color: #fda29b; }
+html.theme-dark .card-actions .danger:hover,
+html.theme-dark .danger-text:hover { background: #3b1512; }
+html.theme-dark .search-icon { color: #98a2b3; }
+html.theme-dark ::selection { background: #1e3a8a; }

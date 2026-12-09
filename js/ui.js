@@ -558,6 +558,9 @@ class TrackerView {
                 return;
             }
             view.status = button.getAttribute("data-status");
+            try {
+                localStorage.setItem("otklik-status", view.status);
+            } catch (error) {}
             view.render();
         });
         document.getElementById("board").addEventListener("click", function (event) {
@@ -573,9 +576,35 @@ class TrackerView {
             }
         });
         document.addEventListener("keydown", function (event) {
-            if (event.key === "Escape" && view.modal.classList.contains("open")) {
-                view.close();
+            if (event.key === "Escape") {
+                if (view.modal.classList.contains("open")) {
+                    view.close();
+                }
+                if (document.getElementById("setup").classList.contains("open")) {
+                    view.closeSetup();
+                }
+                return;
             }
+            const typing = event.target && /^(input|textarea|select)$/i.test(event.target.tagName);
+            if (!typing && (event.key === "n" || event.key === "т") && !event.ctrlKey && !event.metaKey && !event.altKey) {
+                if (!document.body.classList.contains("mode-app") || view.modal.classList.contains("open")) {
+                    return;
+                }
+                event.preventDefault();
+                view.open(null);
+            }
+        });
+        document.getElementById("theme").addEventListener("click", function () {
+            const dark = !document.documentElement.classList.contains("theme-dark");
+            document.documentElement.classList.toggle("theme-dark", dark);
+            try {
+                localStorage.setItem("otklik-theme", dark ? "dark" : "light");
+            } catch (error) {}
+            const meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) {
+                meta.content = dark ? "#10141c" : "#f4f6f9";
+            }
+            this.textContent = dark ? "Светлая тема" : "Тёмная тема";
         });
     }
 
@@ -588,7 +617,18 @@ class TrackerView {
         letter.className = "avatar sm tone-" + tone(user.name);
         const items = await this.api.list();
         this.tracker = new Tracker(items);
-        this.status = "all";
+        let savedStatus = "";
+        try {
+            savedStatus = localStorage.getItem("otklik-status") || "";
+        } catch (error) {
+            savedStatus = "";
+        }
+        const known = savedStatus === "all" || savedStatus === "today" || STATUSES.some(function (item) {
+            return item.id === savedStatus;
+        });
+        this.status = known ? savedStatus : "all";
+        const themeButton = document.getElementById("theme");
+        themeButton.textContent = document.documentElement.classList.contains("theme-dark") ? "Светлая тема" : "Тёмная тема";
         this.search = "";
         document.getElementById("search").value = "";
         this.render();
@@ -658,6 +698,29 @@ class TrackerView {
         del.removeAttribute("data-armed");
         this.modal.classList.add("open");
         document.getElementById("company").focus();
+    }
+
+    copy(id) {
+        const item = this.source().find(id);
+        if (!item) {
+            return;
+        }
+        this.open(null);
+        this.writeForm({
+            company: item.company,
+            role: "",
+            direction: item.direction,
+            format: item.format,
+            city: item.city,
+            link: "",
+            appliedAt: this.today,
+            nextAt: "",
+            status: "draft",
+            note: "",
+            hhId: ""
+        });
+        document.getElementById("form-title").textContent = "Ещё одна в " + (item.company || "эту компанию");
+        document.getElementById("role").focus();
     }
 
     close() {
@@ -759,6 +822,9 @@ class TrackerView {
             }
             if (button.getAttribute("data-act") === "edit") {
                 this.open(id);
+            }
+            if (button.getAttribute("data-act") === "copy") {
+                this.copy(id);
             }
             if (button.getAttribute("data-act") === "del") {
                 this.remove(button, id);
@@ -1155,6 +1221,7 @@ class TrackerView {
                 item.nextAt ? el("p", { class: "dates", text: "шаг " + showDate(item.nextAt) }) : null,
                 el("div", { class: "card-actions" }, [
                     el("button", { type: "button", "data-act": "edit", text: "Править" }),
+                    el("button", { type: "button", "data-act": "copy", text: "Ещё одна" }),
                     el("button", { type: "button", "data-act": "del", class: "danger", text: "Удалить" })
                 ])
             ])
