@@ -165,15 +165,63 @@ function sampleItems() {
     ];
 }
 
+function csvCell(value) {
+    const text = String(value == null ? "" : value);
+    if (/[",\n\r]/.test(text)) {
+        return '"' + text.replace(/"/g, '""') + '"';
+    }
+    return text;
+}
+
+function toCsv(items) {
+    const header = ["Компания", "Должность", "Направление", "Формат", "Город", "Статус", "Дата отклика", "Следующий шаг", "Ссылка", "Заметка"];
+    const lines = [header.map(csvCell).join(";")];
+    items.forEach(function (item) {
+        lines.push([
+            item.company,
+            item.role,
+            item.direction,
+            item.format,
+            item.city,
+            statusName(item.status),
+            item.appliedAt,
+            item.nextAt,
+            item.link,
+            item.note
+        ].map(csvCell).join(";"));
+    });
+    return lines.join("\r\n");
+}
+
 class Notice {
     static show(text) {
+        Notice.render(text, null, 2200);
+    }
+
+    static undo(text, onUndo) {
+        Notice.render(text, onUndo, 6000);
+    }
+
+    static render(text, onUndo, wait) {
         const node = document.getElementById("notice");
-        node.textContent = text;
+        node.innerHTML = "";
+        node.appendChild(document.createTextNode(text));
+        if (onUndo) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = "Вернуть";
+            button.addEventListener("click", function () {
+                clearTimeout(Notice.timer);
+                node.hidden = true;
+                onUndo();
+            });
+            node.appendChild(button);
+        }
         node.hidden = false;
         clearTimeout(Notice.timer);
         Notice.timer = setTimeout(function () {
             node.hidden = true;
-        }, 2200);
+        }, wait);
     }
 }
 
@@ -485,7 +533,10 @@ class TrackerView {
             }
         });
         document.getElementById("download").addEventListener("click", function () {
-            view.download();
+            view.download("csv");
+        });
+        document.getElementById("download-json").addEventListener("click", function () {
+            view.download("json");
         });
         document.getElementById("logout").addEventListener("click", function () {
             view.logout();
@@ -651,15 +702,24 @@ class TrackerView {
         Notice.show("Сохранено");
     }
 
-    download() {
+    download(kind) {
         if (this.preview) {
             Notice.show("Это пример. Нажми «Назад», если хочешь свой список.");
             return;
         }
-        const blob = new Blob([JSON.stringify(this.tracker.items, null, 2)], { type: "application/json" });
+        const rows = this.tracker.items;
+        let blob;
+        let name;
+        if (kind === "csv") {
+            blob = new Blob(["\uFEFF" + toCsv(rows)], { type: "text/csv;charset=utf-8" });
+            name = "otklik.csv";
+        } else {
+            blob = new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" });
+            name = "otklik.json";
+        }
         const link = document.createElement("a");
         link.href = URL.createObjectURL(blob);
-        link.download = "otklik.json";
+        link.download = name;
         document.body.appendChild(link);
         link.click();
         link.remove();
@@ -714,11 +774,24 @@ class TrackerView {
     }
 
     async remove(button, id) {
-        if (button.getAttribute("data-armed") !== "1") {
-            button.setAttribute("data-armed", "1");
-            button.textContent = "Точно удалить";
+        const current = this.tracker.find(id);
+        if (!current || this.preview) {
+            Notice.show("Это пример. Нажми «Назад», список не изменится.");
             return;
         }
+        const snapshot = {
+            company: current.company,
+            role: current.role,
+            direction: current.direction,
+            format: current.format,
+            city: current.city,
+            link: current.link,
+            appliedAt: current.appliedAt,
+            nextAt: current.nextAt,
+            status: current.status,
+            note: current.note,
+            hhId: current.hhId
+        };
         try {
             await this.api.remove(id);
         } catch (error) {
@@ -730,7 +803,17 @@ class TrackerView {
             this.close();
         }
         this.render();
-        Notice.show("Удалено");
+        const view = this;
+        Notice.undo("Удалено", async function () {
+            try {
+                const saved = await view.api.create(snapshot);
+                view.tracker.add(saved);
+                view.render();
+                Notice.show("Вернул");
+            } catch (error) {
+                Notice.show(error.message || "Не удалось вернуть");
+            }
+        });
     }
 
     showPreview() {
@@ -874,7 +957,9 @@ class TrackerView {
         const numbers = this.source().stats();
         const late = this.source().items.filter((item) => item.needsAttention(this.today)).length;
         let title = this.preview ? "Пример" : "Отклики";
-        if (!this.preview && this.status !== "all") {
+        if (!this.preview && this.status === "today") {
+            title = "Сегодня";
+        } else if (!this.preview && this.status !== "all") {
             title = statusName(this.status);
         }
         document.getElementById("view-title").textContent = title;
@@ -903,7 +988,7 @@ class TrackerView {
     renderFilters() {
         const box = document.getElementById("filters");
         const view = this;
-        const buttons = [{ id: "all", name: "Все" }].concat(STATUSES);
+        const buttons = [{ id: "today", name: "Сегодня" }, { id: "all", name: "Все" }].concat(STATUSES);
         if (box.childElementCount !== buttons.length) {
             box.innerHTML = "";
             buttons.forEach(function (item) {
@@ -919,8 +1004,14 @@ class TrackerView {
         }
         Array.prototype.forEach.call(box.children, function (button, index) {
             const item = buttons[index];
+            const count = item.id === "today"
+                ? view.source().due(view.today, "").length
+                : view.source().count(item.id);
             button.className = item.id === view.status ? "filter active" : "filter";
-            button.querySelector("b").textContent = String(view.source().count(item.id));
+            if (item.id === "today" && count > 0) {
+                button.classList.add("due");
+            }
+            button.querySelector("b").textContent = String(count);
         });
     }
 
@@ -928,12 +1019,41 @@ class TrackerView {
         const box = document.getElementById("board");
         const today = this.today;
         const view = this;
+        const source = this.source();
+        box.innerHTML = "";
+        if (this.status === "today") {
+            if (this.preview) {
+                box.appendChild(el("div", { class: "preview-bar" }, [
+                    el("p", { text: "Это пример. В твой список ничего не записалось." }),
+                    el("button", { type: "button", class: "quiet", id: "preview-back", text: "Назад" })
+                ]));
+            }
+            const due = source.due(today, this.search);
+            if (!due.length) {
+                box.appendChild(el("div", { class: "empty" }, [
+                    el("strong", { text: "Сегодня напоминать не о чем" }),
+                    el("p", { text: "Когда у отклика пройдёт день следующего шага, он появится здесь." })
+                ]));
+                return;
+            }
+            const cards = el("div", { class: "group-cards" });
+            due.forEach(function (item) {
+                cards.appendChild(view.card(item));
+            });
+            box.appendChild(el("section", { class: "group" }, [
+                el("header", { class: "group-head" }, [
+                    el("i", { class: "dot", "data-status": "wait" }),
+                    el("h2", { text: "Пора написать" }),
+                    el("b", { text: String(due.length) })
+                ]),
+                cards
+            ]));
+            return;
+        }
         const groups = this.status === "all" ? STATUSES : STATUSES.filter(function (item) {
             return item.id === view.status;
         });
-        const source = this.source();
         let any = false;
-        box.innerHTML = "";
         if (this.preview) {
             box.appendChild(el("div", { class: "preview-bar" }, [
                 el("p", { text: "Это пример. В твой список ничего не записалось." }),

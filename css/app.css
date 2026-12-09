@@ -465,6 +465,8 @@ body.mode-app {
   text-align: right;
 }
 
+.filter.due { color: #fecaca; }
+.filter.due b { color: #fca5a5; }
 .filter:hover { background: rgba(255, 255, 255, 0.05); color: #fff; }
 .filter.active { background: #222836; color: #fff; }
 .filter.active b { color: #d5dce8; }
@@ -948,6 +950,9 @@ h1 {
   bottom: 22px;
   left: 50%;
   z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 12px;
   padding: 10px 14px;
   border-radius: 10px;
   background: #101828;
@@ -955,6 +960,16 @@ h1 {
   font-size: 13px;
   transform: translateX(-50%);
   box-shadow: 0 12px 28px rgba(16, 24, 40, 0.22);
+}
+
+.notice button {
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+  color: #101828;
+  font-weight: 600;
 }
 
 input:focus,

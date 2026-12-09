@@ -169,6 +169,19 @@ class Tracker {
         }).length;
     }
 
+    due(today, text) {
+        var q = (text || "").trim().toLowerCase();
+        return this.items.filter(function (item) {
+            if (!item.needsAttention(today)) {
+                return false;
+            }
+            if (!q) {
+                return true;
+            }
+            return item.matches(q);
+        });
+    }
+
     stats() {
         return {
             total: this.items.length,
