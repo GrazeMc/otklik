@@ -899,7 +899,9 @@ class TrackerView {
         this.search = "";
         document.getElementById("search").value = "";
         this.close();
+        this.reveal = true;
         this.render();
+        this.reveal = false;
     }
 
     hidePreview() {
@@ -908,7 +910,9 @@ class TrackerView {
         this.status = "all";
         document.getElementById("search").value = "";
         this.close();
+        this.reveal = true;
         this.render();
+        this.reveal = false;
     }
 
     async clearExamples() {
@@ -1095,7 +1099,20 @@ class TrackerView {
         };
     }
 
+    stamp(node) {
+        if (!this.reveal || !node) {
+            return node;
+        }
+        node.classList.add("rise");
+        node.style.animationDelay = Math.min(this.riseAt, 16) * 45 + "ms";
+        this.riseAt += 1;
+        return node;
+    }
+
     render() {
+        if (this.reveal) {
+            this.riseAt = 0;
+        }
         this.renderFilters();
         this.renderHead();
         document.getElementById("clear-search").hidden = this.search.trim() === "";
@@ -1162,6 +1179,7 @@ class TrackerView {
                 button.classList.add("due");
             }
             button.querySelector("b").textContent = String(count);
+            view.stamp(button);
         });
     }
 
@@ -1173,17 +1191,17 @@ class TrackerView {
         box.innerHTML = "";
         if (this.status === "today") {
             if (this.preview) {
-                box.appendChild(el("div", { class: "preview-bar" }, [
+                box.appendChild(view.stamp(el("div", { class: "preview-bar" }, [
                     el("p", { text: "Это пример. В твой список ничего не записалось." }),
                     el("button", { type: "button", class: "quiet", id: "preview-back", text: "Назад" })
-                ]));
+                ])));
             }
             const due = source.due(today, this.search);
             if (!due.length) {
-                box.appendChild(el("div", { class: "empty" }, [
+                box.appendChild(view.stamp(el("div", { class: "empty" }, [
                     el("strong", { text: "Сегодня напоминать не о чем" }),
                     el("p", { text: "Когда у отклика пройдёт день следующего шага, он появится здесь." })
-                ]));
+                ])));
                 return;
             }
             const cards = el("div", { class: "group-cards" });
@@ -1205,16 +1223,16 @@ class TrackerView {
         });
         let any = false;
         if (this.preview) {
-            box.appendChild(el("div", { class: "preview-bar" }, [
+            box.appendChild(view.stamp(el("div", { class: "preview-bar" }, [
                 el("p", { text: "Это пример. В твой список ничего не записалось." }),
                 el("button", { type: "button", class: "quiet", id: "preview-back", text: "Назад" })
-            ]));
+            ])));
         } else if (this.tracker.items.some(isSampleItem)) {
             const onlyExample = this.tracker.items.every(isSampleItem);
-            box.appendChild(el("div", { class: "preview-bar" }, [
+            box.appendChild(view.stamp(el("div", { class: "preview-bar" }, [
                 el("p", { text: onlyExample ? "Это записанный пример. Назад вернёт пустой список." : "В списке есть пример. Его можно убрать, свои отклики останутся." }),
                 el("button", { type: "button", class: "quiet", id: "preview-clear", text: onlyExample ? "Назад" : "Убрать пример" })
-            ]));
+            ])));
         }
         if (!source.items.length && !this.search.trim()) {
             box.appendChild(this.emptyState(false));
@@ -1252,20 +1270,20 @@ class TrackerView {
 
     emptyState(filtered) {
         if (filtered) {
-            return el("div", { class: "empty" }, [
+            return this.stamp(el("div", { class: "empty" }, [
                 el("strong", { text: "Ничего не нашлось" }),
                 el("p", { text: "Сбрось поиск или выбери другой статус." })
-            ]);
+            ]));
         }
         const who = this.user && this.user.name ? String(this.user.name).split(" ")[0] : "";
-        return el("div", { class: "empty" }, [
+        return this.stamp(el("div", { class: "empty" }, [
             el("strong", { text: who ? who + ", список ещё пустой" : "Список ещё пустой" }),
             el("p", { text: "Запиши, куда отправил отклик и когда написать снова. Если день пройдёт, карточка подсветится сама." }),
             el("div", { class: "empty-actions" }, [
                 el("button", { type: "button", class: "primary", id: "empty-add", text: "Новый отклик" }),
                 el("button", { type: "button", class: "quiet", id: "empty-sample", text: "Показать пример" })
             ])
-        ]);
+        ]));
     }
 
     card(item) {
@@ -1286,7 +1304,7 @@ class TrackerView {
             meta.push(item.city);
         }
         meta.push(item.format);
-        return el("article", { class: cardClass, "data-id": item.id, "data-status": item.status }, [
+        return this.stamp(el("article", { class: cardClass, "data-id": item.id, "data-status": item.status }, [
             el("div", { class: "avatar tone-" + tone(item.company || "?"), text: item.letter() }),
             el("div", { class: "card-main" }, [
                 el("div", { class: "card-title" }, [
@@ -1309,7 +1327,7 @@ class TrackerView {
                     el("button", { type: "button", "data-act": "del", class: "danger", text: "Удалить" })
                 ])
             ])
-        ]);
+        ]));
     }
 }
 

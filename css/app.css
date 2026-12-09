@@ -1164,11 +1164,19 @@ textarea:focus-visible { outline: none; }
   .field input, .pw input, .form-grid input, .form-grid select, .form-grid textarea, .search input { font-size: 16px; }
 }
 
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+
+.rise { animation: rise-in 0.42s ease both; }
+
 @media (prefers-reduced-motion: reduce) {
   .primary:hover,
   .modal,
   .sheet,
   .notice { transition: none; }
+  .rise { animation: none; }
 }
 
 html.theme-dark {
